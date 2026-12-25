@@ -4,7 +4,7 @@
 |---|---|
 | Số lần thử, gồm lần đầu | 3 |
 | Chờ trước lần 2 / lần 3 | 0,5 giây / 1 giây |
-| Giới hạn cho toàn bộ thao tác | 15 giây |
+| Giới hạn cho toàn bộ thao tác | 20 giây |
 
 **Được thử lại:** công tắc còn mờ, trang Cài đặt chưa hiện, dịch vụ trợ năng vừa ngắt, thao tác không có tác dụng.
 

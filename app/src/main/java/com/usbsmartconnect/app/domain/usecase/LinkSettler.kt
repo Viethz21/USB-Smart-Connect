@@ -1,6 +1,7 @@
 package com.usbsmartconnect.app.domain.usecase
 
 import com.usbsmartconnect.app.domain.model.LinkKind
+import com.usbsmartconnect.app.domain.model.PortState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -13,15 +14,16 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Debounces a flapping cable: a link kind counts only after it has held for its settle time. */
-class LinkSettler(scope: CoroutineScope, kinds: Flow<LinkKind>) {
+class LinkSettler(scope: CoroutineScope, readings: Flow<Pair<LinkKind, PortState>>) {
     private val epoch = MutableStateFlow(0)
     private val _link = MutableStateFlow<LinkKind?>(null)
     val link: StateFlow<LinkKind?> = _link.asStateFlow()
 
     init {
         scope.launch {
-            // collectLatest restarts the delay on every change.
-            combine(epoch, kinds, ::Pair).distinctUntilChanged().collectLatest { (_, kind) ->
+            // collectLatest restarts the delay on every change, including progress of the enumeration.
+            combine(epoch, readings, ::Pair).distinctUntilChanged().collectLatest { (_, reading) ->
+                val kind = reading.first
                 if (kind != _link.value) {
                     delay(ClassifyLink.settleMillis(kind))
                     _link.value = kind

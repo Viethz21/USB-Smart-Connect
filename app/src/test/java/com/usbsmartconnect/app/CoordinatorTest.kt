@@ -38,6 +38,7 @@ internal class FakeUsb : UsbSource {
     override val link = MutableStateFlow<LinkKind?>(null)
     override val tether = MutableStateFlow(TetherStatus.INACTIVE)
     override val port = MutableStateFlow(PortState.CONFIGURED)
+    override val steady = MutableStateFlow(true)
     var onReconcile: () -> Unit = {}
     override fun reconcile() = onReconcile()
 }

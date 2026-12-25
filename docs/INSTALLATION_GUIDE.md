@@ -4,7 +4,7 @@ Yêu cầu: Android 10 trở lên, không cần root.
 
 ## Cài từ tệp APK
 
-1. Chép `USB-Smart-Connect-v1.0.1.apk` vào điện thoại.
+1. Chép `USB-Smart-Connect-v1.0.2.apk` vào điện thoại.
 2. Mở tệp bằng ứng dụng Quản lý tệp.
 3. Nếu được hỏi, cho phép Quản lý tệp cài ứng dụng từ nguồn này.
 4. Nhấn **Cài đặt**, rồi mở **USB Smart Connect**.
@@ -15,7 +15,7 @@ Play Protect có thể cảnh báo vì ứng dụng không đến từ Google Pl
 ## Cài bằng ADB
 
 ```bash
-adb install -r USB-Smart-Connect-v1.0.1.apk
+adb install -r USB-Smart-Connect-v1.0.2.apk
 ```
 
 Nếu máy đang có bản debug, hãy gỡ bản đó trước. Hai bản dùng khóa ký khác nhau nên không cài đè được.
@@ -23,7 +23,7 @@ Nếu máy đang có bản debug, hãy gỡ bản đó trước. Hai bản dùng
 ## Thử lần đầu
 
 1. Mở khóa điện thoại và cắm vào máy tính bằng cáp có truyền dữ liệu.
-2. Khi có thông báo "Phát hiện kết nối USB", nhấn **Có, chia sẻ**.
+2. Chờ khoảng 5 giây để kết nối ổn định. Khi có thông báo "Phát hiện kết nối USB", nhấn **Có, chia sẻ**.
 3. Chờ thông báo kết quả. Máy tính có thể cần vài giây để nhận bộ điều hợp mạng.
 
 ## Thêm ô Cài đặt nhanh

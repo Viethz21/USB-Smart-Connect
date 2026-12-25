@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.2 (26/12/2026)
+
+### Tiếng Việt
+
+Sửa lỗi khi chia sẻ ngay sau khi cắm cáp. Bản sửa chưa kiểm chứng trên máy OPPO.
+
+- Chờ kết nối USB giữ ổn định 5 giây rồi mới hỏi. Nếu kết nối thay đổi, thời gian chờ tính lại từ đầu.
+- Chế độ tự động, nút trong ứng dụng và mỗi lần thử lại cũng chờ như vậy.
+- Trang chủ báo "Đã phát hiện USB, đang chờ ổn định…" trong lúc chờ.
+- Giới hạn cho một thao tác tăng từ 15 lên 20 giây.
+
+### English
+
+Fixes the error when sharing right after plugging in. The fix is not yet verified on an OPPO phone.
+
+- Waits until the USB connection has been stable for 5 seconds before asking. Any change restarts the wait.
+- Automatic mode, the in-app button and every retry wait in the same way.
+- The home screen shows "USB detected, waiting for it to settle…" meanwhile.
+- One operation may now take up to 20 seconds instead of 15.
+
 ## 1.0.1 (25/12/2026)
 
 ### Tiếng Việt

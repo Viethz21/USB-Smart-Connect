@@ -1,6 +1,6 @@
-# Cập nhật từ 1.0.0 lên 1.0.1
+# Cập nhật lên 1.0.2
 
-1. Chép `USB-Smart-Connect-v1.0.1.apk` vào điện thoại và mở tệp.
+1. Chép `USB-Smart-Connect-v1.0.2.apk` vào điện thoại và mở tệp.
 2. Chọn **Cập nhật**. **Không gỡ bản cũ**, vì gỡ sẽ xóa cài đặt và quyền.
 3. Mở ứng dụng một lần, kiểm tra mục **Quyền**. Nếu dịch vụ trợ năng bị tắt, hãy bật lại.
 

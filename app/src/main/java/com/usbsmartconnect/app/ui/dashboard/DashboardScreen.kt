@@ -31,6 +31,7 @@ import com.usbsmartconnect.app.core.constants.ConnectionTiming
 import com.usbsmartconnect.app.core.permissions.PermissionSnapshot
 import com.usbsmartconnect.app.domain.model.AppSettings
 import com.usbsmartconnect.app.domain.model.ConnectionPhase
+import com.usbsmartconnect.app.domain.model.PortState
 import com.usbsmartconnect.app.domain.model.TetherStatus
 import com.usbsmartconnect.app.domain.statemachine.MachineState
 import com.usbsmartconnect.app.ui.MainViewModel
@@ -56,6 +57,7 @@ private fun ConnectionPhase.color(): Color {
 @Composable
 fun DashboardScreen(
     state: MachineState,
+    port: PortState,
     settings: AppSettings,
     permissions: PermissionSnapshot,
     monitorRunning: Boolean,
@@ -67,6 +69,8 @@ fun DashboardScreen(
 ) {
     val colors = LocalStatusColors.current
     val active = state.phase == ConnectionPhase.TETHERING_ACTIVE
+    // The cable is in, but the connection still has to prove stable before the user is asked.
+    val settling = state.phase == ConnectionPhase.DISCONNECTED && port != PortState.UNKNOWN && port != PortState.UNPLUGGED
     Page {
         Section {
             Column(
@@ -86,7 +90,7 @@ fun DashboardScreen(
                     Icon(painterResource(R.drawable.ic_usb), contentDescription = null, Modifier.size(44.dp), tint)
                 }
                 Text(
-                    stringResource(state.phase.label),
+                    stringResource(if (settling) R.string.phase_settling else state.phase.label),
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleLarge,
                     textAlign = TextAlign.Center,
@@ -95,6 +99,7 @@ fun DashboardScreen(
                     state.waitingUnlock -> R.string.home_unlock_hint
                     state.error != null -> state.error.message
                     active -> R.string.home_active_hint
+                    settling -> R.string.home_settling_hint
                     state.phase == ConnectionPhase.DISCONNECTED -> R.string.home_plug_hint
                     else -> null
                 }

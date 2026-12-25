@@ -33,7 +33,7 @@ class ControlActivity : ComponentActivity() {
         container.monitor.acquire(this)
         lifecycleScope.launch {
             // A freshly started process needs a moment to restore the session and read the port.
-            withTimeoutOrNull(4_000) { coordinator.state.first { it.sessionId != 0L } }
+            withTimeoutOrNull(ConnectionTiming.USB_READY) { coordinator.state.first { it.sessionId != 0L } }
             when (intent.action) {
                 IntentActions.ACCEPT ->
                     coordinator.send(MachineEvent.Accepted(intent.getLongExtra(IntentActions.EXTRA_SESSION, 0)))

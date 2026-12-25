@@ -18,6 +18,7 @@ import com.usbsmartconnect.app.domain.usecase.LinkSettler
 import com.usbsmartconnect.app.domain.usecase.ReadPortState
 import com.usbsmartconnect.app.domain.usecase.SessionContinuity
 import com.usbsmartconnect.app.domain.usecase.UsbSnapshot
+import com.usbsmartconnect.app.domain.usecase.steady
 import com.usbsmartconnect.app.tethering.ActionResult
 import com.usbsmartconnect.app.tethering.TetheringController
 import com.usbsmartconnect.app.tethering.TetheringExecutor
@@ -26,6 +27,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -80,9 +82,11 @@ class FirstConnectionTest {
     @Test
     fun `waits for the first usb reading instead of failing`() = runTest {
         usb.port.value = PortState.UNKNOWN
+        usb.steady.value = false
         backgroundScope.launch {
             delay(600)
             usb.port.value = PortState.CONFIGURED
+            usb.steady.value = true
         }
         val controller = working()
         assertEquals(ControlOutcome.Verified(ControlMethod.ACCESSIBILITY), executor(controller).enable())
@@ -90,11 +94,11 @@ class FirstConnectionTest {
     }
 
     @Test
-    fun `acts only after the computer has configured the phone`() = runTest {
-        usb.port.value = PortState.ENUMERATING
+    fun `acts only after the connection has become steady`() = runTest {
+        usb.steady.value = false
         backgroundScope.launch {
             delay(1_200)
-            usb.port.value = PortState.CONFIGURED
+            usb.steady.value = true
         }
         var actedAt = 0L
         executor(accessibility {
@@ -106,8 +110,9 @@ class FirstConnectionTest {
     }
 
     @Test
-    fun `a port that never reports configuration still gets one try`() = runTest {
+    fun `a port that never becomes steady still gets one try`() = runTest {
         usb.port.value = PortState.POWER_ONLY
+        usb.steady.value = false
         assertEquals(ControlOutcome.Verified(ControlMethod.ACCESSIBILITY), executor(working()).enable())
         assertEquals(ConnectionTiming.USB_READY, currentTime)
     }
@@ -115,6 +120,7 @@ class FirstConnectionTest {
     @Test
     fun `no cable means no action`() = runTest {
         usb.port.value = PortState.UNPLUGGED
+        usb.steady.value = false
         val controller = working()
         assertEquals(ControlOutcome.Failed(null, ControlError.USB_NOT_CONNECTED), executor(controller).enable())
         assertEquals(0, controller.calls)
@@ -289,7 +295,7 @@ class FirstConnectionTest {
     fun `flapping events settle to one link`() = runTest {
         val kinds = MutableStateFlow(LinkKind.NONE)
         val seen = mutableListOf<LinkKind?>()
-        val settler = LinkSettler(backgroundScope, kinds)
+        val settler = LinkSettler(backgroundScope, kinds.map { it to PortState.CONFIGURED })
         backgroundScope.launch { settler.link.collect { seen += it } }
         advanceTimeBy(1_100)
         repeat(5) {
@@ -299,16 +305,50 @@ class FirstConnectionTest {
             advanceTimeBy(150)
         }
         kinds.value = LinkKind.USB_DATA
-        advanceTimeBy(500)
+        advanceTimeBy(ConnectionTiming.USB_STEADY - 100)
+        assertEquals(listOf<LinkKind?>(null, LinkKind.NONE), seen)
+        advanceTimeBy(200)
         // A short reconfiguration is not a disconnection.
         kinds.value = LinkKind.NONE
         advanceTimeBy(600)
         kinds.value = LinkKind.USB_DATA
-        advanceTimeBy(500)
+        advanceTimeBy(ConnectionTiming.USB_STEADY + 100)
         assertEquals(listOf(null, LinkKind.NONE, LinkKind.USB_DATA), seen)
         settler.restart()
-        advanceTimeBy(500)
+        advanceTimeBy(ConnectionTiming.USB_STEADY + 100)
         assertEquals(listOf(null, LinkKind.USB_DATA), seen.takeLast(2))
+    }
+
+    /** Reported on a real phone with 1.0.1: sharing right after plugging in fails. */
+    @Test
+    fun `the question waits until enumeration has been over for a while`() = runTest {
+        val readings = MutableStateFlow(LinkKind.USB_POWER_ONLY to PortState.POWER_ONLY)
+        val settler = LinkSettler(backgroundScope, readings)
+        advanceTimeBy(1_000)
+        readings.value = LinkKind.USB_DATA to PortState.ENUMERATING
+        advanceTimeBy(4_000)
+        readings.value = LinkKind.USB_DATA to PortState.CONFIGURED
+        advanceTimeBy(ConnectionTiming.USB_STEADY - 1)
+        assertEquals(null, settler.link.value)
+        advanceTimeBy(2)
+        assertEquals(LinkKind.USB_DATA, settler.link.value)
+    }
+
+    @Test
+    fun `steadiness restarts with every port change and ends with the cable`() = runTest {
+        val port = MutableStateFlow(PortState.UNKNOWN)
+        var steady = false
+        backgroundScope.launch { port.steady().collect { steady = it } }
+        for (state in listOf(PortState.POWER_ONLY, PortState.ENUMERATING, PortState.CONFIGURED)) {
+            port.value = state
+            advanceTimeBy(ConnectionTiming.USB_STEADY - 1)
+            assertFalse(steady)
+        }
+        advanceTimeBy(2)
+        assertTrue(steady)
+        port.value = PortState.UNPLUGGED
+        advanceTimeBy(ConnectionTiming.USB_STEADY * 2)
+        assertFalse(steady)
     }
 
     @Test

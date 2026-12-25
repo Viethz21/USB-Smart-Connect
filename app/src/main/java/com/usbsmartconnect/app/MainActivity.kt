@@ -144,8 +144,9 @@ class MainActivity : AppCompatActivity() {
                         Tab.HOME -> {
                             val state by viewModel.connection.collectAsStateWithLifecycle()
                             val running by viewModel.monitorRunning.collectAsStateWithLifecycle()
+                            val port by viewModel.port.collectAsStateWithLifecycle()
                             DashboardScreen(
-                                state, settings, permissions, running,
+                                state, port, settings, permissions, running,
                                 onShare = viewModel::setSharing,
                                 onCancel = viewModel::cancelRequest,
                                 onDetails = { tab = Tab.DIAGNOSTICS },

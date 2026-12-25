@@ -39,6 +39,10 @@ Cắm cáp lần đầu: không có câu hỏi, hoặc bật chia sẻ thất b�
 | Đã cấp quyền trợ năng nhưng dịch vụ chưa kết nối bị coi là "đang tắt" | Chờ dịch vụ tối đa 3 giây |
 | API của Android bị ghi nhớ là "từ chối" kể cả với lỗi tạm thời | Chỉ ghi nhớ lỗi lâu dài |
 
+## Bổ sung cho 1.0.2
+
+Người dùng báo: với 1.0.1, chia sẻ ngay sau khi cắm cáp gây lỗi. 1.0.1 hỏi chỉ 0,4 giây sau khi máy tính nhận điện thoại. Điều này phù hợp với giả thuyết hai máy còn đang thiết lập kết nối, nhưng chưa có nhật ký để xác nhận. 1.0.2 chờ cổng USB đứng yên 5 giây; con số này là ước lượng.
+
 ## Nghi ngờ, chưa xác minh
 
 - Windows cài trình điều khiển RNDIS ở lần cắm đầu nên chậm hơn các lần sau.

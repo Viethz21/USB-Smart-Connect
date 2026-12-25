@@ -56,7 +56,7 @@ Chế độ "Tự động chọn" thử lần lượt:
 
 - `USB_STATE` do hệ thống phát nhưng không thuộc SDK công khai. Nếu máy không phát, trạng thái là "chưa xác nhận" và có thể dùng tùy chọn "Hỏi khi phát hiện nguồn điện qua USB".
 - `UsbManager.ACTION_USB_DEVICE_ATTACHED` không được dùng, vì nó báo thiết bị cắm **vào** điện thoại (OTG), không phải điện thoại cắm vào máy tính.
-- Tín hiệu được chờ ổn định 0,4 giây (máy tính), 1 giây (rút cáp) hoặc 3 giây (chỉ có nguồn) để lọc nhiễu.
+- Tín hiệu được chờ ổn định 5 giây sau khi cắm hoặc 1 giây khi rút cáp để lọc nhiễu.
 
 ## Xác minh kết quả
 

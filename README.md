@@ -4,9 +4,9 @@
 
 Không cần root, không có quyền Internet, không quảng cáo, không thu thập dữ liệu.
 
-> Phiên bản 1.0.1 chưa được thử trên máy OPPO thật. Xem [thay đổi](CHANGELOG.md) và [báo cáo kiểm thử](docs/TEST_REPORT_V1.0.1.md).
+> Phiên bản 1.0.2 là bản thử nghiệm, chưa được kiểm chứng trên máy OPPO thật. Xem [thay đổi](CHANGELOG.md) và [báo cáo kiểm thử](docs/TEST_REPORT_V1.0.2.md).
 
-**Tải về:** mở mục [Releases](../../releases/latest) và chọn `USB-Smart-Connect-v1.0.1.apk`.
+**Tải về:** mở mục [Releases](../../releases), chọn phiên bản mới nhất rồi tải tệp `.apk`.
 
 ![Ảnh chụp trên emulator Android 14](docs/screenshots/tong-hop.png)
 
@@ -17,8 +17,8 @@ Không cần root, không có quyền Internet, không quảng cáo, không thu 
 - [Quyền](docs/PERMISSIONS_GUIDE.md)
 - [Tính khả thi kỹ thuật](docs/TECHNICAL_FEASIBILITY.md)
 - [Giới hạn đã biết](docs/KNOWN_LIMITATIONS.md)
-- Kiểm thử: [1.0.1](docs/TEST_REPORT_V1.0.1.md), [hồi quy](docs/REGRESSION_TEST_REPORT.md), [kế hoạch trên máy thật](docs/TEST_PLAN_V1.0.1.md), [1.0.0](docs/TEST_REPORT.md)
-- [Cập nhật từ 1.0.0](docs/APK_UPDATE_GUIDE.md)
+- Kiểm thử: [1.0.2](docs/TEST_REPORT_V1.0.2.md), [1.0.1](docs/TEST_REPORT_V1.0.1.md), [hồi quy](docs/REGRESSION_TEST_REPORT.md), [kế hoạch trên máy thật](docs/TEST_PLAN_V1.0.1.md), [1.0.0](docs/TEST_REPORT.md)
+- [Cập nhật phiên bản](docs/APK_UPDATE_GUIDE.md)
 - [Thu nhật ký chẩn đoán](docs/DIAGNOSTIC_GUIDE.md)
 - [Tương thích ColorOS](docs/COLOROS_COMPATIBILITY.md)
 - Kỹ thuật: [nguyên nhân lỗi kết nối đầu](docs/ROOT_CAUSE_ANALYSIS.md), [máy trạng thái](docs/CONNECTION_STATE_MACHINE.md), [phát hiện USB](docs/USB_DETECTION.md), [thử lại](docs/RETRY_POLICY.md)

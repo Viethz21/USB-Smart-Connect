@@ -183,4 +183,6 @@
     <string name="diag_copy">Copy report</string>
     <string name="diag_clear">Clear log</string>
     <string name="diag_events">Events (newest first)</string>
+    <string name="phase_settling">USB detected, waiting for it to settle…</string>
+    <string name="home_settling_hint">You will be able to share in about 5 seconds, once the connection is stable.</string>
 </resources>

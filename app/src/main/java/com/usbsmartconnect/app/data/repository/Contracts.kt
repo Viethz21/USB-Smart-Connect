@@ -38,6 +38,9 @@ interface UsbSource {
     val tether: StateFlow<TetherStatus>
     val port: StateFlow<PortState>
 
+    /** The cable is in and [port] has not changed for a while. */
+    val steady: StateFlow<Boolean>
+
     /** Re-reads the current state from the system instead of waiting for the next event. */
     fun reconcile()
 }

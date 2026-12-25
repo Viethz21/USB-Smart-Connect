@@ -181,4 +181,6 @@
     <string name="diag_copy">Sao chép báo cáo</string>
     <string name="diag_clear">Xóa nhật ký</string>
     <string name="diag_events">Sự kiện (mới nhất trước)</string>
+    <string name="phase_settling">Đã phát hiện USB, đang chờ ổn định…</string>
+    <string name="home_settling_hint">Bạn có thể chia sẻ sau khoảng 5 giây, khi kết nối đã ổn định.</string>
 </resources>

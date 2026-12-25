@@ -30,9 +30,8 @@ object ClassifyLink {
 
     /** How long a new link must hold before it is acted on. */
     fun settleMillis(kind: LinkKind): Long = when (kind) {
-        LinkKind.USB_DATA -> ConnectionTiming.SETTLE_DATA
         LinkKind.NONE -> ConnectionTiming.SETTLE_NONE
-        LinkKind.USB_POWER_ONLY, LinkKind.CHARGER -> ConnectionTiming.SETTLE_POWER
+        LinkKind.USB_DATA, LinkKind.USB_POWER_ONLY, LinkKind.CHARGER -> ConnectionTiming.USB_STEADY
     }
 }
 

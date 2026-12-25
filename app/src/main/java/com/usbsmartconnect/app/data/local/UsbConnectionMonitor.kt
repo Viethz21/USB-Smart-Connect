@@ -21,6 +21,7 @@ import com.usbsmartconnect.app.domain.usecase.ReadPortState
 import com.usbsmartconnect.app.domain.usecase.ReadTetherStatus
 import com.usbsmartconnect.app.domain.usecase.SessionContinuity
 import com.usbsmartconnect.app.domain.usecase.UsbSnapshot
+import com.usbsmartconnect.app.domain.usecase.steady
 import com.usbsmartconnect.app.receiver.UsbConnectionReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -48,7 +49,10 @@ class UsbConnectionMonitor(
 ) : UsbSource {
     private val holders = mutableSetOf<Any>()
     private val snapshot = MutableStateFlow<UsbSnapshot?>(null)
-    private val settler = LinkSettler(scope, snapshot.filterNotNull().map(ClassifyLink::invoke))
+    private val settler = LinkSettler(
+        scope,
+        snapshot.filterNotNull().map { ClassifyLink(it) to ReadPortState(it) },
+    )
 
     override val link: StateFlow<LinkKind?> = settler.link
     override val tether: StateFlow<TetherStatus> = snapshot
@@ -58,6 +62,8 @@ class UsbConnectionMonitor(
     override val port: StateFlow<PortState> = snapshot
         .map { it?.let(ReadPortState::invoke) ?: PortState.UNKNOWN }
         .stateIn(scope, SharingStarted.Eagerly, PortState.UNKNOWN)
+
+    override val steady: StateFlow<Boolean> = port.steady().stateIn(scope, SharingStarted.Eagerly, false)
 
     /** Whether the USB port currently exposes a network function (RNDIS or NCM). */
     val tetherFunction: Boolean? get() = snapshot.value?.tetherFunction

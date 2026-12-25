@@ -5,12 +5,13 @@ package com.usbsmartconnect.app.core.constants
  * still need tuning with traces from real devices; none of them replaces a readiness check.
  */
 object ConnectionTiming {
-    // How long a new link kind must hold before it is acted on.
-    const val SETTLE_DATA = 400L
+    /**
+     * How long the USB port must stay unchanged before the user is asked or sharing is turned on.
+     * Sharing right after plugging in fails, because the phone and the computer are still setting
+     * the connection up.
+     */
+    const val USB_STEADY = 5_000L
     const val SETTLE_NONE = 1_000L
-
-    /** Power arrives before enumeration, so give the computer time to show up. */
-    const val SETTLE_POWER = 3_000L
 
     /** The battery broadcast can lag behind plug events, so the port is re-read this long after one. */
     val RECHECK_AFTER_PLUG = listOf(500L, 1_500L)
@@ -19,12 +20,12 @@ object ConnectionTiming {
     const val CONTINUITY_GAP = 5_000L
 
     // One authorized operation: at most this many activation attempts within one deadline.
-    const val OPERATION_DEADLINE = 15_000L
+    const val OPERATION_DEADLINE = 20_000L
     const val MAX_ATTEMPTS = 3
     val RETRY_DELAYS = listOf(500L, 1_000L)
 
     // Bounded waits for readiness signals.
-    const val USB_READY = 3_000L
+    const val USB_READY = USB_STEADY + 2_000L
     const val ACCESSIBILITY_READY = 3_000L
 
     // Verification.
