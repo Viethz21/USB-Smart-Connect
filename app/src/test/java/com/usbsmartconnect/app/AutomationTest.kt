@@ -8,6 +8,7 @@ import com.usbsmartconnect.app.tethering.ActionResult
 import com.usbsmartconnect.app.tethering.ScreenAutomation
 import java.text.Normalizer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
@@ -116,8 +117,12 @@ class AutomationTest {
         override suspend fun awaitChange(maxMillis: Long) = delay(maxMillis)
 
         var locked = false
+        var cable = true
+        val service = MutableStateFlow<ScreenAutomation?>(this)
         fun controller() = AccessibilityController(
-            automation = { this },
+            automation = service,
+            permissionGranted = { true },
+            cablePresent = { cable },
             openPage = { true },
             packages = { setOf("com.android.settings") },
             isLocked = { locked },
@@ -149,6 +154,62 @@ class AutomationTest {
         val screen = FakeScreen(this, page(row("USB tethering", 0)))
         assertEquals(ControlError.NOT_VERIFIED, (screen.controller().setEnabled(true) as ActionResult.Failed).error)
         assertEquals(1, screen.clicks)
+    }
+
+    @Test
+    fun `an unresponsive switch and a grey switch may be retried`() = runTest {
+        val stuck = FakeScreen(this, page(row("USB tethering", 0))).controller().setEnabled(true) as ActionResult.Failed
+        assertTrue(stuck.transient && stuck.acted)
+        val grey = FakeScreen(this, page(row("USB tethering", 0, enabled = false)))
+        val failed = grey.controller().setEnabled(true) as ActionResult.Failed
+        assertTrue(failed.transient && !failed.acted)
+    }
+
+    @Test
+    fun `a page that never opens is transient, one the user left is not`() = runTest {
+        val never = FakeScreen(this, null).controller().setEnabled(true) as ActionResult.Failed
+        assertEquals(ControlError.SETTINGS_NOT_READY, never.error)
+        assertTrue(never.transient)
+        val left = FakeScreen(this, page(row("USB tethering", 0, enabled = false)))
+        backgroundScope.launch {
+            delay(1_000)
+            left.root = null
+        }
+        val result = left.controller().setEnabled(true) as ActionResult.Failed
+        assertEquals(ControlError.SETTINGS_NOT_READY, result.error)
+        assertFalse(result.transient)
+    }
+
+    @Test
+    fun `waits for a service that is still connecting`() = runTest {
+        val screen = FakeScreen(this, page(row("USB tethering", 0)))
+        screen.service.value = null
+        val controller = screen.controller()
+        assertEquals(ControlError.ACCESSIBILITY_NOT_READY, controller.unavailableReason())
+        backgroundScope.launch {
+            delay(1_500)
+            screen.service.value = screen
+        }
+        assertNull(controller.awaitAvailable())
+        screen.service.value = null
+        assertEquals(ControlError.ACCESSIBILITY_NOT_READY, controller.awaitAvailable())
+    }
+
+    @Test
+    fun `a service that disconnects midway stops the automation`() = runTest {
+        val screen = FakeScreen(this, page(row("Wi-Fi hotspot", 0)))
+        backgroundScope.launch {
+            delay(1_000)
+            screen.service.value = null
+        }
+        assertEquals(ControlError.ACCESSIBILITY_NOT_READY, (screen.controller().setEnabled(true) as ActionResult.Failed).error)
+    }
+
+    @Test
+    fun `never taps while the cable is out`() = runTest {
+        val screen = FakeScreen(this, page(row("USB tethering", 0))).apply { cable = false }
+        screen.controller().setEnabled(true)
+        assertEquals(0, screen.clicks)
     }
 
     /** Android 14+ withholds the USB row; the page must stay open for the user. */

@@ -7,6 +7,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.usbsmartconnect.app.UsbSmartConnectApp
+import com.usbsmartconnect.app.core.constants.ConnectionTiming
 import com.usbsmartconnect.app.core.constants.IntentActions
 import com.usbsmartconnect.app.domain.model.ConnectionPhase
 import com.usbsmartconnect.app.domain.statemachine.MachineEvent
@@ -36,6 +37,9 @@ class ControlActivity : ComponentActivity() {
             when (intent.action) {
                 IntentActions.ACCEPT ->
                     coordinator.send(MachineEvent.Accepted(intent.getLongExtra(IntentActions.EXTRA_SESSION, 0)))
+                IntentActions.RETRY -> coordinator.send(
+                    MachineEvent.ControlRequested(true, intent.getLongExtra(IntentActions.EXTRA_SESSION, 0)),
+                )
                 IntentActions.TOGGLE -> {
                     val active = coordinator.state.value.phase == ConnectionPhase.TETHERING_ACTIVE
                     coordinator.send(MachineEvent.ControlRequested(enable = !active))
@@ -43,7 +47,7 @@ class ControlActivity : ComponentActivity() {
             }
             val started = withTimeoutOrNull(1_000) { coordinator.state.first { it.busy } } != null
             if (started) {
-                withTimeoutOrNull(12_000) { coordinator.state.first { !it.busy } }
+                withTimeoutOrNull(ConnectionTiming.OPERATION_DEADLINE + 1_000) { coordinator.state.first { !it.busy } }
                 delay(300)
             }
             finish()

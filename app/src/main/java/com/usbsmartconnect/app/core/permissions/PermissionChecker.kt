@@ -46,7 +46,7 @@ class PermissionChecker(private val context: Context, private val shizuku: Shizu
             channel?.importance != NotificationManagerCompat.IMPORTANCE_NONE
     }
 
-    private fun isAccessibilityEnabled(): Boolean =
+    fun isAccessibilityEnabled(): Boolean =
         context.getSystemService(AccessibilityManager::class.java)
             .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             .any { it.resolveInfo.serviceInfo.packageName == context.packageName }

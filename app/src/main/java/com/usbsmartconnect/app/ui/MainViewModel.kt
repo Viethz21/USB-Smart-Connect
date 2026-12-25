@@ -5,12 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.usbsmartconnect.app.UsbSmartConnectApp
 import com.usbsmartconnect.app.core.permissions.PermissionSnapshot
+import com.usbsmartconnect.app.data.repository.OperationSummary
 import com.usbsmartconnect.app.domain.model.AppSettings
 import com.usbsmartconnect.app.domain.model.ControlMethod
 import com.usbsmartconnect.app.domain.model.HistoryEntry
 import com.usbsmartconnect.app.domain.model.MethodPreference
+import com.usbsmartconnect.app.domain.model.PortState
 import com.usbsmartconnect.app.domain.statemachine.MachineEvent
 import com.usbsmartconnect.app.domain.statemachine.MachineState
+import com.usbsmartconnect.app.service.UsbAccessibilityService
 import com.usbsmartconnect.app.service.UsbMonitorService
 import com.usbsmartconnect.app.tethering.ShizukuStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,12 +33,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val connection: StateFlow<MachineState> = container.coordinator.state
     val history: StateFlow<List<HistoryEntry>> = container.history.entries
     val monitorRunning: StateFlow<Boolean> = UsbMonitorService.isRunning
+    val port: StateFlow<PortState> = container.monitor.port
+    val lastOperation: StateFlow<OperationSummary?> = container.coordinator.lastOperation
+    val accessibilityConnected: StateFlow<UsbAccessibilityService?> = UsbAccessibilityService.connected
+    val diagnosticLines: StateFlow<List<String>> = container.diagnostics.lines
     private val _permissions = MutableStateFlow(PermissionSnapshot())
     val permissions: StateFlow<PermissionSnapshot> = _permissions.asStateFlow()
 
     /** Called whenever the app returns to the front, since permissions change outside of it. */
     fun refresh() {
         _permissions.value = container.permissions.read()
+        container.monitor.reconcile()
         container.coordinator.send(MachineEvent.ConfigChanged)
         viewModelScope.launch {
             if (container.settings.settings.first().monitoringEnabled && !monitorRunning.value) startMonitor()
@@ -60,6 +68,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSharing(enable: Boolean) = container.coordinator.send(MachineEvent.ControlRequested(enable))
+
+    fun cancelRequest() = container.coordinator.send(MachineEvent.CancelRequested)
+
+    fun clearDiagnostics() {
+        viewModelScope.launch { container.diagnostics.clear() }
+    }
 
     fun resetSettings() {
         viewModelScope.launch { container.settings.reset() }

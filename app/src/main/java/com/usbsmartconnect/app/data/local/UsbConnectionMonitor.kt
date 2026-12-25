@@ -9,21 +9,25 @@ import android.net.TetheringManager
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.usbsmartconnect.app.core.constants.ConnectionTiming
+import com.usbsmartconnect.app.data.diagnostics.Tracer
 import com.usbsmartconnect.app.data.repository.UsbSource
 import com.usbsmartconnect.app.domain.model.LinkKind
+import com.usbsmartconnect.app.domain.model.PortState
 import com.usbsmartconnect.app.domain.model.TetherStatus
 import com.usbsmartconnect.app.domain.usecase.ClassifyLink
+import com.usbsmartconnect.app.domain.usecase.LinkSettler
+import com.usbsmartconnect.app.domain.usecase.ReadPortState
 import com.usbsmartconnect.app.domain.usecase.ReadTetherStatus
+import com.usbsmartconnect.app.domain.usecase.SessionContinuity
 import com.usbsmartconnect.app.domain.usecase.UsbSnapshot
 import com.usbsmartconnect.app.receiver.UsbConnectionReceiver
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -36,22 +40,33 @@ import kotlinx.coroutines.launch
  */
 class UsbConnectionMonitor(
     private val context: Context,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long,
+    private val tracer: Tracer,
+    private val onGap: () -> Unit,
     private val onUnlocked: () -> Unit,
 ) : UsbSource {
     private val holders = mutableSetOf<Any>()
     private val snapshot = MutableStateFlow<UsbSnapshot?>(null)
-    private val _link = MutableStateFlow<LinkKind?>(null)
+    private val settler = LinkSettler(scope, snapshot.filterNotNull().map(ClassifyLink::invoke))
 
-    override val link: StateFlow<LinkKind?> = _link.asStateFlow()
+    override val link: StateFlow<LinkKind?> = settler.link
     override val tether: StateFlow<TetherStatus> = snapshot
         .map { it?.let(ReadTetherStatus::invoke) ?: TetherStatus.UNKNOWN }
         .stateIn(scope, SharingStarted.Eagerly, TetherStatus.UNKNOWN)
 
+    override val port: StateFlow<PortState> = snapshot
+        .map { it?.let(ReadPortState::invoke) ?: PortState.UNKNOWN }
+        .stateIn(scope, SharingStarted.Eagerly, PortState.UNKNOWN)
+
     /** Whether the USB port currently exposes a network function (RNDIS or NCM). */
     val tetherFunction: Boolean? get() = snapshot.value?.tetherFunction
 
-    private val usbReceiver = UsbConnectionReceiver { change -> snapshot.update { change(it ?: UsbSnapshot()) } }
+    private val usbReceiver = UsbConnectionReceiver(::recheckSoon) { change ->
+        snapshot.update { change(it ?: UsbSnapshot()) }
+    }
+    private var recheck: Job? = null
+    private var releasedAt: Long? = null
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_USER_PRESENT) onUnlocked()
@@ -60,20 +75,18 @@ class UsbConnectionMonitor(
     private var interfaceCallback: Any? = null
 
     init {
-        scope.launch {
-            // collectLatest restarts the delay on every change, which debounces a flapping cable.
-            snapshot.filterNotNull().map(ClassifyLink::invoke).distinctUntilChanged().collectLatest { kind ->
-                if (kind != _link.value) {
-                    delay(ClassifyLink.settleMillis(kind))
-                    _link.value = kind
-                }
-            }
-        }
+        scope.launch { snapshot.filterNotNull().collect { tracer.trace("USB_SNAPSHOT", 0, 0, it.toString()) } }
     }
 
     @Synchronized
     fun acquire(holder: Any) {
         if (!holders.add(holder) || holders.size > 1) return
+        // While nobody was watching, the cable may have been unplugged and plugged in again.
+        val gap = releasedAt?.let { !SessionContinuity.holds(it, clock()) } ?: false
+        if (gap) {
+            onGap()
+            settler.restart()
+        }
         usbReceiver.register(context)
         ContextCompat.registerReceiver(
             context,
@@ -87,9 +100,23 @@ class UsbConnectionMonitor(
     @Synchronized
     fun release(holder: Any) {
         if (!holders.remove(holder) || holders.isNotEmpty()) return
+        releasedAt = clock()
+        recheck?.cancel()
         context.unregisterReceiver(usbReceiver)
         context.unregisterReceiver(unlockReceiver)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) unregisterInterfaceCallback()
+    }
+
+    override fun reconcile() = usbReceiver.refresh(context)
+
+    private fun recheckSoon() {
+        recheck?.cancel()
+        recheck = scope.launch {
+            for (wait in ConnectionTiming.RECHECK_AFTER_PLUG) {
+                delay(wait)
+                reconcile()
+            }
+        }
     }
 
     /** Android 16 added a public way to observe tethered interfaces; prefer it when present. */

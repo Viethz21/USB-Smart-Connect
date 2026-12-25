@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.usbsmartconnect.app.R
+import com.usbsmartconnect.app.core.constants.ConnectionTiming
 import com.usbsmartconnect.app.core.permissions.PermissionSnapshot
 import com.usbsmartconnect.app.domain.model.AppSettings
 import com.usbsmartconnect.app.domain.model.ConnectionPhase
@@ -58,6 +60,8 @@ fun DashboardScreen(
     permissions: PermissionSnapshot,
     monitorRunning: Boolean,
     onShare: (Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onDetails: () -> Unit,
     onMonitoring: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -102,14 +106,30 @@ fun DashboardScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
+                if (state.attempt > 1) {
+                    Text(
+                        stringResource(R.string.home_attempt, state.attempt, ConnectionTiming.MAX_ATTEMPTS),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Button(
-                    onClick = { onShare(!active) },
-                    enabled = state.sessionId != 0L && !state.busy,
+                    onClick = { if (state.busy) onCancel() else onShare(!active) },
+                    enabled = state.sessionId != 0L,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp),
                 ) {
-                    Text(stringResource(if (active) R.string.home_turn_off else R.string.home_turn_on))
+                    Text(
+                        stringResource(
+                            when {
+                                state.busy -> R.string.cancel
+                                active -> R.string.home_turn_off
+                                state.error != null -> R.string.retry
+                                else -> R.string.home_turn_on
+                            },
+                        ),
+                    )
                 }
                 OutlinedButton(
                     onClick = onOpenSettings,
@@ -117,6 +137,9 @@ fun DashboardScreen(
                         .fillMaxWidth()
                         .heightIn(min = 52.dp),
                 ) { Text(stringResource(R.string.home_open_settings)) }
+                if (state.error != null) {
+                    TextButton(onDetails) { Text(stringResource(R.string.home_error_details)) }
+                }
             }
         }
         Section {

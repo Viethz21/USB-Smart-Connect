@@ -34,6 +34,7 @@ import com.usbsmartconnect.app.core.utils.currentLanguage
 import com.usbsmartconnect.app.domain.model.AppSettings
 import com.usbsmartconnect.app.ui.MainViewModel
 import com.usbsmartconnect.app.ui.dashboard.DashboardScreen
+import com.usbsmartconnect.app.ui.diagnostics.DiagnosticsScreen
 import com.usbsmartconnect.app.ui.history.HistoryScreen
 import com.usbsmartconnect.app.ui.onboarding.OnboardingScreen
 import com.usbsmartconnect.app.ui.permissions.PermissionActions
@@ -43,11 +44,12 @@ import com.usbsmartconnect.app.ui.theme.AppTheme
 import com.usbsmartconnect.app.ui.theme.isDark
 import rikka.shizuku.Shizuku
 
-private enum class Tab(val label: Int, val icon: Int) {
+private enum class Tab(val label: Int, val icon: Int, val inBar: Boolean = true) {
     HOME(R.string.nav_home, R.drawable.ic_home),
     PERMISSIONS(R.string.nav_permissions, R.drawable.ic_shield),
     HISTORY(R.string.nav_history, R.drawable.ic_history),
     SETTINGS(R.string.nav_settings, R.drawable.ic_settings),
+    DIAGNOSTICS(R.string.nav_diagnostics, R.drawable.ic_settings, inBar = false),
 }
 
 class MainActivity : AppCompatActivity() {
@@ -126,7 +128,7 @@ class MainActivity : AppCompatActivity() {
                 },
                 bottomBar = {
                     NavigationBar {
-                        Tab.entries.forEach { item ->
+                        Tab.entries.filter { it.inBar }.forEach { item ->
                             NavigationBarItem(
                                 selected = tab == item,
                                 onClick = { tab = item },
@@ -145,6 +147,8 @@ class MainActivity : AppCompatActivity() {
                             DashboardScreen(
                                 state, settings, permissions, running,
                                 onShare = viewModel::setSharing,
+                                onCancel = viewModel::cancelRequest,
+                                onDetails = { tab = Tab.DIAGNOSTICS },
                                 onMonitoring = viewModel::setMonitoring,
                                 onOpenSettings = { container.navigator.tetheringIntent()?.let(::open) },
                             )
@@ -154,6 +158,19 @@ class MainActivity : AppCompatActivity() {
                             val entries by viewModel.history.collectAsStateWithLifecycle()
                             HistoryScreen(entries, viewModel::clearHistory)
                         }
+                        Tab.DIAGNOSTICS -> {
+                            val state by viewModel.connection.collectAsStateWithLifecycle()
+                            val port by viewModel.port.collectAsStateWithLifecycle()
+                            val running by viewModel.monitorRunning.collectAsStateWithLifecycle()
+                            val service by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+                            val last by viewModel.lastOperation.collectAsStateWithLifecycle()
+                            val lines by viewModel.diagnosticLines.collectAsStateWithLifecycle()
+                            DiagnosticsScreen(
+                                state, port, settings, permissions, service != null, running, last, lines,
+                                onDetailed = { on -> viewModel.update { it.copy(detailedDiagnostics = on) } },
+                                onClear = viewModel::clearDiagnostics,
+                            )
+                        }
                         Tab.SETTINGS -> SettingsScreen(
                             settings,
                             language = currentLanguage(),
@@ -162,6 +179,7 @@ class MainActivity : AppCompatActivity() {
                                 AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(it))
                             },
                             onPermissions = { tab = Tab.PERMISSIONS },
+                            onDiagnostics = { tab = Tab.DIAGNOSTICS },
                             onReset = viewModel::resetSettings,
                             onClearHistory = viewModel::clearHistory,
                         )

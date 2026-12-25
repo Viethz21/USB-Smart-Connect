@@ -19,6 +19,10 @@ val ConnectionPhase.label: Int
         ConnectionPhase.WAITING_USER_CONFIRMATION -> R.string.phase_waiting
         ConnectionPhase.CHARGING_ONLY -> R.string.phase_charging
         ConnectionPhase.CHECKING_PERMISSION -> R.string.phase_checking
+        ConnectionPhase.WAITING_FOR_USB -> R.string.phase_waiting_usb
+        ConnectionPhase.WAITING_FOR_ACCESSIBILITY -> R.string.phase_waiting_accessibility
+        ConnectionPhase.VERIFYING_TETHERING -> R.string.phase_verifying
+        ConnectionPhase.RETRY_WAIT -> R.string.phase_retry
         ConnectionPhase.ENABLING_TETHERING -> R.string.phase_enabling
         ConnectionPhase.TETHERING_ACTIVE -> R.string.phase_active
         ConnectionPhase.TETHERING_UNVERIFIED -> R.string.phase_unverified
@@ -33,6 +37,8 @@ val ControlError.message: Int
         ControlError.USB_NOT_CONNECTED -> R.string.error_usb_not_connected
         ControlError.NOTIFICATIONS_DISABLED -> R.string.error_notifications
         ControlError.ACCESSIBILITY_DISABLED -> R.string.error_accessibility
+        ControlError.ACCESSIBILITY_NOT_READY -> R.string.error_accessibility_not_ready
+        ControlError.SETTINGS_NOT_READY -> R.string.error_settings_not_ready
         ControlError.METHOD_UNSUPPORTED -> R.string.error_unsupported
         ControlError.SHIZUKU_UNAVAILABLE -> R.string.error_shizuku_unavailable
         ControlError.SHIZUKU_COMMAND_FAILED -> R.string.error_shizuku_command

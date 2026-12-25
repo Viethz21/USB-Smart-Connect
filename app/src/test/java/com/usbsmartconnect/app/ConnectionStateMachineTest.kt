@@ -4,6 +4,7 @@ import com.usbsmartconnect.app.domain.model.ConnectionPhase
 import com.usbsmartconnect.app.domain.model.ControlError
 import com.usbsmartconnect.app.domain.model.ControlMethod
 import com.usbsmartconnect.app.domain.model.ControlOutcome
+import com.usbsmartconnect.app.domain.model.ControlStep
 import com.usbsmartconnect.app.domain.model.LinkKind
 import com.usbsmartconnect.app.domain.model.OperatingMode
 import com.usbsmartconnect.app.domain.model.TetherStatus
@@ -44,7 +45,7 @@ class ConnectionStateMachineTest {
         assertEquals(ConnectionPhase.WAITING_USER_CONFIRMATION, state.phase)
         send(MachineEvent.Accepted(state.sessionId))
         assertEquals(ConnectionPhase.CHECKING_PERMISSION, state.phase)
-        send(MachineEvent.ControlStarted(state.requestId))
+        send(MachineEvent.ControlProgress(state.requestId, ControlStep.ACTING, 1))
         assertEquals(ConnectionPhase.ENABLING_TETHERING, state.phase)
         finish(ControlOutcome.Verified(ControlMethod.ACCESSIBILITY))
         assertEquals(ConnectionPhase.TETHERING_ACTIVE, state.phase)
@@ -267,6 +268,89 @@ class ConnectionStateMachineTest {
         assertTrue(prompts().isEmpty())
     }
 
+    @Test
+    fun `a second yes after the operation ended is a duplicate`() {
+        link(LinkKind.USB_DATA)
+        send(MachineEvent.Accepted(state.sessionId))
+        finish(ControlOutcome.Failed(null, ControlError.TIMEOUT))
+        send(MachineEvent.Accepted(state.sessionId))
+        assertEquals(1, starts().size)
+    }
+
+    @Test
+    fun `trying again works without replugging but only for the same session`() {
+        link(LinkKind.USB_DATA)
+        send(MachineEvent.Accepted(state.sessionId))
+        finish(ControlOutcome.Failed(null, ControlError.TIMEOUT))
+        send(MachineEvent.ControlRequested(true, sessionId = state.sessionId + 40))
+        assertEquals(1, starts().size)
+        send(MachineEvent.ControlRequested(true, sessionId = state.sessionId))
+        assertEquals(2, starts().size)
+    }
+
+    @Test
+    fun `yes then no cancels the operation`() {
+        link(LinkKind.USB_DATA)
+        send(MachineEvent.Accepted(state.sessionId))
+        val request = state.requestId
+        assertTrue(MachineEffect.CancelControl in send(MachineEvent.Declined(state.sessionId)))
+        assertEquals(ConnectionPhase.CHARGING_ONLY, state.phase)
+        assertTrue(finish(ControlOutcome.Verified(null), request).isEmpty())
+        assertEquals(ConnectionPhase.CHARGING_ONLY, state.phase)
+    }
+
+    @Test
+    fun `cancelling ends the operation and nothing restarts it`() {
+        config = config.copy(mode = OperatingMode.AUTO)
+        link(LinkKind.USB_DATA)
+        assertEquals(1, starts().size)
+        assertTrue(MachineEffect.CancelControl in send(MachineEvent.CancelRequested))
+        assertEquals(ConnectionPhase.USB_CONNECTED, state.phase)
+        send(MachineEvent.ConfigChanged)
+        send(MachineEvent.Unlocked)
+        link(LinkKind.USB_POWER_ONLY)
+        link(LinkKind.USB_DATA)
+        assertEquals(1, starts().size)
+    }
+
+    @Test
+    fun `usb function changes keep the session and its authorization`() {
+        link(LinkKind.USB_DATA)
+        send(MachineEvent.Accepted(state.sessionId))
+        val before = state
+        link(LinkKind.USB_POWER_ONLY)
+        link(LinkKind.USB_DATA)
+        assertEquals(before.sessionId, state.sessionId)
+        assertEquals(before.requestId, state.requestId)
+        assertEquals(1, prompts().size)
+    }
+
+    @Test
+    fun `after a monitoring gap the user is asked again even in auto mode`() {
+        config = config.copy(mode = OperatingMode.AUTO)
+        link(LinkKind.USB_DATA)
+        finish(ControlOutcome.Failed(null, ControlError.TIMEOUT))
+        val old = state.sessionId
+        send(MachineEvent.MonitoringGap)
+        send(MachineEvent.Accepted(old))
+        assertEquals(1, starts().size)
+        link(LinkKind.USB_DATA)
+        assertTrue(state.sessionId != old)
+        assertEquals(ConnectionPhase.WAITING_USER_CONFIRMATION, state.phase)
+        assertEquals(1, starts().size)
+    }
+
+    @Test
+    fun `progress of an old request is ignored`() {
+        link(LinkKind.USB_DATA)
+        send(MachineEvent.Accepted(state.sessionId))
+        send(MachineEvent.ControlProgress(state.requestId - 1, ControlStep.RETRY_WAIT, 2))
+        assertEquals(ConnectionPhase.CHECKING_PERMISSION, state.phase)
+        send(MachineEvent.ControlProgress(state.requestId, ControlStep.RETRY_WAIT, 2))
+        assertEquals(ConnectionPhase.RETRY_WAIT, state.phase)
+        assertEquals(2, state.attempt)
+    }
+
     /** Random event sequences: safety rules must hold whatever the order. */
     @Test
     fun `invariants hold for random sequences`() {
@@ -282,7 +366,7 @@ class ConnectionStateMachineTest {
             )
             repeat(40) {
                 val before = state
-                val event: MachineEvent = when (random.nextInt(9)) {
+                val event: MachineEvent = when (random.nextInt(12)) {
                     0, 1 -> MachineEvent.LinkChanged(LinkKind.entries.random(random))
                     2 -> MachineEvent.TetherChanged(TetherStatus.entries.random(random))
                     3 -> MachineEvent.Accepted(random.nextLong(0, state.lastId + 2))
@@ -297,6 +381,11 @@ class ConnectionStateMachineTest {
                         ).random(random),
                     )
                     7 -> MachineEvent.Unlocked
+                    8 -> MachineEvent.CancelRequested
+                    9 -> MachineEvent.MonitoringGap
+                    10 -> MachineEvent.ControlProgress(
+                        random.nextLong(0, state.lastId + 2), ControlStep.entries.random(random), random.nextInt(1, 4),
+                    )
                     else -> MachineEvent.ConfigChanged
                 }
                 val out = send(event)

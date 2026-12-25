@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -68,6 +69,7 @@ class AppNotifier(
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setOnlyAlertOnce(true)
+                .addExtras(Bundle().apply { putLong(IntentActions.EXTRA_SESSION, sessionId) })
                 .setContentIntent(openApp())
                 .setDeleteIntent(broadcast(IntentActions.DISMISS, sessionId))
                 .addAction(accept)
@@ -76,9 +78,14 @@ class AppNotifier(
         )
     }
 
+    /** Notifications outlive the process, so this also finds a prompt posted before a restart. */
+    fun isPromptShowing(sessionId: Long): Boolean = manager.activeNotifications.any {
+        it.id == NotificationIds.PROMPT && it.notification.extras.getLong(IntentActions.EXTRA_SESSION) == sessionId
+    }
+
     override fun cancelPrompt() = manager.cancel(NotificationIds.PROMPT)
 
-    override fun showOutcome(enable: Boolean, outcome: ControlOutcome) {
+    override fun showOutcome(sessionId: Long, enable: Boolean, outcome: ControlOutcome) {
         val c = context
         when (outcome) {
             is ControlOutcome.Verified -> if (enable) {
@@ -95,7 +102,10 @@ class AppNotifier(
             }
             is ControlOutcome.Failed -> {
                 val title = c.getString(if (enable) R.string.result_failed_enable else R.string.result_failed_disable)
-                result(c, title, c.getString(outcome.error.message), settingsIntent())
+                result(c, title, c.getString(outcome.error.message), settingsIntent()) {
+                    // Trying again must not require unplugging the cable.
+                    if (enable) addAction(0, c.getString(R.string.retry), retryIntent(sessionId))
+                }
             }
         }
     }
@@ -103,7 +113,8 @@ class AppNotifier(
     override fun showActivated() {
         val c = context
         val text = buildString {
-            append(c.getString(R.string.result_enabled))
+            append(c.getString(R.string.result_enabled)).append(' ')
+            append(c.getString(R.string.result_computer_unverified))
             if (!hasInternet()) append(' ').append(c.getString(R.string.result_no_internet))
         }
         result(c, c.getString(R.string.result_enabled_title), text, openApp())
@@ -128,8 +139,13 @@ class AppNotifier(
     fun updateMonitor(phase: ConnectionPhase, detailed: Boolean) =
         post(NotificationIds.MONITOR, monitorNotification(phase, detailed))
 
-    private fun result(c: Context, title: String, text: String, tap: PendingIntent) =
-        post(NotificationIds.RESULT, builder(c, CHANNEL_RESULT, title, text).setContentIntent(tap).build())
+    private fun result(
+        c: Context,
+        title: String,
+        text: String,
+        tap: PendingIntent,
+        extra: NotificationCompat.Builder.() -> Unit = {},
+    ) = post(NotificationIds.RESULT, builder(c, CHANNEL_RESULT, title, text).setContentIntent(tap).apply(extra).build())
 
     private fun builder(c: Context, channel: String, title: String, text: String) =
         NotificationCompat.Builder(c, channel)
@@ -154,6 +170,13 @@ class AppNotifier(
         appContext,
         1,
         ControlActivity.intent(appContext, IntentActions.ACCEPT, sessionId),
+        FLAGS,
+    )
+
+    private fun retryIntent(sessionId: Long): PendingIntent = PendingIntent.getActivity(
+        appContext,
+        4,
+        ControlActivity.intent(appContext, IntentActions.RETRY, sessionId),
         FLAGS,
     )
 

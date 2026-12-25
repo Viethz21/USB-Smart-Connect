@@ -41,9 +41,9 @@ ColorOS dùng trang Cài đặt riêng nên có thể ẩn hoặc không ẩn. �
 
 Chế độ "Tự động chọn" thử lần lượt:
 
-1. **API của Android** (Android 16 trở lên). Gọi `TetheringManager` với loại USB. Trên emulator Android 17, lời gọi này không thành công. Ứng dụng ghi nhớ việc bị từ chối cho đến khi tiến trình khởi động lại, rồi chuyển sang phương thức kế tiếp. Giá trị `1` của loại USB không nằm trong SDK công khai. Đây chỉ là tham số, không phải truy cập API ẩn.
+1. **API của Android** (Android 16 trở lên). Gọi `TetheringManager` với loại USB. Trên emulator Android 17, lời gọi này không thành công. Ứng dụng ghi nhớ việc bị từ chối lâu dài cho đến khi tiến trình khởi động lại, rồi chuyển sang phương thức kế tiếp. Giá trị `1` của loại USB không nằm trong SDK công khai. Đây chỉ là tham số, không phải truy cập API ẩn.
 2. **Shizuku**, nếu đang chạy và đã được cấp quyền. Chạy `svc usb setFunctions rndis`, nếu cổng USB không đổi thì thử `ncm`. Cách này chọn chức năng mạng của cổng USB, việc hệ thống có bắt đầu chia sẻ theo sau hay không cần được xác minh trên từng máy. Đổi chức năng USB có thể làm dừng Shizuku khởi động qua ADB (đã gặp trên emulator).
-3. **Trợ năng**, nếu đã bật. Mở trang chia sẻ kết nối, tìm công tắc theo resource ID, nhãn và cấu trúc, nhấn tối đa một lần cho mỗi yêu cầu. Không dùng tọa độ màn hình.
+3. **Trợ năng**, nếu đã bật. Mở trang chia sẻ kết nối, tìm công tắc theo resource ID, nhãn và cấu trúc, nhấn tối đa một lần cho mỗi lần thử ([chính sách thử lại](RETRY_POLICY.md)). Không dùng tọa độ màn hình.
 4. **Mở trang Cài đặt** để người dùng tự bật.
 
 ## Phát hiện USB

@@ -12,8 +12,8 @@ Các quyền được cấp sẵn khi cài: chạy dịch vụ nền, khởi đ�
 ## Dịch vụ trợ năng
 
 - Chỉ hoạt động sau khi bạn chọn chia sẻ hoặc tắt chia sẻ, hoặc khi chế độ tự động do bạn bật bắt đầu chạy.
-- Chỉ đọc trang của ứng dụng Cài đặt hệ thống, trong tối đa 25 giây mỗi lần.
-- Chỉ nhấn công tắc chia sẻ USB và mục menu dẫn tới nó, có thể cuộn trang và quay lại.
+- Chỉ đọc trang của ứng dụng Cài đặt hệ thống, trong tối đa 15 giây mỗi lần.
+- Chỉ nhấn công tắc chia sẻ USB (tối đa 3 lần thử) và mục menu dẫn tới nó, có thể cuộn trang và quay lại.
 - Không lưu nội dung màn hình.
 - Trên một số máy từ Android 14, Android ẩn công tắc USB với dịch vụ này. Khi đó bạn tự gạt công tắc trên trang được mở sẵn.
 

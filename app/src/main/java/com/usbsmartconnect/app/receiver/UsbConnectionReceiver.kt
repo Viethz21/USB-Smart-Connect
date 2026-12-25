@@ -12,20 +12,28 @@ import com.usbsmartconnect.app.domain.usecase.UsbSnapshot
  * Turns power, USB and tethering broadcasts into [UsbSnapshot]s. It must be registered at runtime:
  * Android 8+ does not deliver these broadcasts to receivers declared in the manifest.
  */
-class UsbConnectionReceiver(private val onUpdate: ((UsbSnapshot) -> UsbSnapshot) -> Unit) : BroadcastReceiver() {
+class UsbConnectionReceiver(
+    private val onPlugEvent: () -> Unit,
+    private val onUpdate: ((UsbSnapshot) -> UsbSnapshot) -> Unit,
+) : BroadcastReceiver() {
 
     /** Registers and immediately applies the current (sticky) values. */
     fun register(context: Context) {
-        // These are protected system broadcasts, which are delivered to non-exported receivers.
-        for (action in listOf(ACTION_USB_STATE, ACTION_TETHER_STATE_CHANGED, Intent.ACTION_BATTERY_CHANGED)) {
-            val sticky = ContextCompat.registerReceiver(
-                context,
-                if (action == Intent.ACTION_BATTERY_CHANGED) null else this,
-                IntentFilter(action),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
-            sticky?.let(::handle)
-        }
+        ContextCompat.registerReceiver(
+            context,
+            this,
+            IntentFilter(ACTION_USB_STATE),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        // Tethering runs in the network stack process under its own uid, not as "system", so Android
+        // withholds this broadcast from non-exported receivers. Only the system may send it.
+        ContextCompat.registerReceiver(
+            context,
+            this,
+            IntentFilter(ACTION_TETHER_STATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        refresh(context)
         // Battery level changes often; only the plug and unplug events are worth waking up for.
         val power = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
@@ -39,6 +47,13 @@ class UsbConnectionReceiver(private val onUpdate: ((UsbSnapshot) -> UsbSnapshot)
         )
     }
 
+    /** Applies the latest values the system holds, without waiting for an event. */
+    fun refresh(context: Context) {
+        for (action in listOf(Intent.ACTION_BATTERY_CHANGED, ACTION_USB_STATE, ACTION_TETHER_STATE_CHANGED)) {
+            context.applicationContext.registerReceiver(null, IntentFilter(action))?.let(::handle)
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         handle(intent)
         // The plug type is not part of the power events, so read the battery state alongside them.
@@ -49,6 +64,9 @@ class UsbConnectionReceiver(private val onUpdate: ((UsbSnapshot) -> UsbSnapshot)
             // The battery broadcast can lag behind the unplug event.
             onUpdate { it.copy(pluggedUsb = false, pluggedOther = false) }
         }
+        if (intent.action == Intent.ACTION_POWER_DISCONNECTED || intent.action == Intent.ACTION_POWER_CONNECTED) {
+            onPlugEvent()
+        }
     }
 
     private fun handle(intent: Intent) {
@@ -56,7 +74,9 @@ class UsbConnectionReceiver(private val onUpdate: ((UsbSnapshot) -> UsbSnapshot)
             ACTION_USB_STATE -> {
                 val connected = intent.getBooleanExtra("connected", false)
                 val function = intent.getBooleanExtra("rndis", false) || intent.getBooleanExtra("ncm", false)
-                onUpdate { it.copy(dataConnected = connected, tetherFunction = function) }
+                // Not every build reports it; without it, "connected" is the best evidence there is.
+                val configured = if (intent.hasExtra("configured")) intent.getBooleanExtra("configured", false) else null
+                onUpdate { it.copy(dataConnected = connected, configured = configured, tetherFunction = function) }
             }
             ACTION_TETHER_STATE_CHANGED -> {
                 val active = intent.getStringArrayListExtra(EXTRA_ACTIVE_TETHER)

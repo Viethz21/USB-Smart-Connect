@@ -35,7 +35,8 @@ class NativeTetheringController(private val context: Context) : TetheringControl
             e.toString()
         }
         if (error.isEmpty()) return ActionResult.Done()
-        refused = true
+        // Only a lasting answer is remembered; a USB port that was not ready must not count as one.
+        refused = error !in TRANSIENT_ERRORS
         return ActionResult.Failed(ControlError.METHOD_UNSUPPORTED, "TetheringManager: $error")
     }
 
@@ -68,6 +69,9 @@ class NativeTetheringController(private val context: Context) : TetheringControl
     }
 
     private companion object {
+        /** TETHER_ERROR_SERVICE_UNAVAIL, _UNAVAIL_IFACE, _INTERNAL_ERROR and _TETHER_IFACE_ERROR. */
+        val TRANSIENT_ERRORS = setOf("error 2", "error 4", "error 5", "error 6")
+
         /** Platform value of the USB tethering type; the SDK only publishes the Wi-Fi one. */
         const val TETHERING_USB = 1
     }

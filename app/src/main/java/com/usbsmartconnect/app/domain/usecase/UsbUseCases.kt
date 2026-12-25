@@ -1,8 +1,10 @@
 package com.usbsmartconnect.app.domain.usecase
 
+import com.usbsmartconnect.app.core.constants.ConnectionTiming
 import com.usbsmartconnect.app.domain.model.ControlMethod
 import com.usbsmartconnect.app.domain.model.LinkKind
 import com.usbsmartconnect.app.domain.model.MethodPreference
+import com.usbsmartconnect.app.domain.model.PortState
 import com.usbsmartconnect.app.domain.model.TetherStatus
 
 /** Raw facts read from the battery and USB_STATE broadcasts. Null means "not reported". */
@@ -10,6 +12,8 @@ data class UsbSnapshot(
     val pluggedUsb: Boolean = false,
     val pluggedOther: Boolean = false,
     val dataConnected: Boolean? = null,
+    /** The host finished enumeration. Null when the system does not say. */
+    val configured: Boolean? = null,
     val tetherFunction: Boolean? = null,
     /** Interfaces the system reports as tethered; null when the system reported nothing. */
     val tetheredInterfaces: List<String>? = null,
@@ -24,14 +28,20 @@ object ClassifyLink {
         else -> LinkKind.NONE
     }
 
-    /**
-     * How long a new link must hold before it is acted on. Power arrives before enumeration, so
-     * "power only" waits longest to give the computer time to show up.
-     */
+    /** How long a new link must hold before it is acted on. */
     fun settleMillis(kind: LinkKind): Long = when (kind) {
-        LinkKind.USB_DATA -> 400
-        LinkKind.NONE -> 1_000
-        LinkKind.USB_POWER_ONLY, LinkKind.CHARGER -> 3_000
+        LinkKind.USB_DATA -> ConnectionTiming.SETTLE_DATA
+        LinkKind.NONE -> ConnectionTiming.SETTLE_NONE
+        LinkKind.USB_POWER_ONLY, LinkKind.CHARGER -> ConnectionTiming.SETTLE_POWER
+    }
+}
+
+object ReadPortState {
+    operator fun invoke(snapshot: UsbSnapshot): PortState = when {
+        snapshot.dataConnected == true ->
+            if (snapshot.configured == false) PortState.ENUMERATING else PortState.CONFIGURED
+        snapshot.pluggedUsb || snapshot.pluggedOther -> PortState.POWER_ONLY
+        else -> PortState.UNPLUGGED
     }
 }
 

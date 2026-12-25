@@ -16,6 +16,7 @@ import com.usbsmartconnect.app.domain.model.HistoryEntry
 import com.usbsmartconnect.app.domain.model.HistoryType
 import com.usbsmartconnect.app.domain.model.LinkKind
 import com.usbsmartconnect.app.domain.model.OperatingMode
+import com.usbsmartconnect.app.domain.model.PortState
 import com.usbsmartconnect.app.domain.model.TetherStatus
 import com.usbsmartconnect.app.domain.statemachine.MachineEvent
 import com.usbsmartconnect.app.domain.statemachine.MachineState
@@ -33,12 +34,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class FakeUsb : UsbSource {
+internal class FakeUsb : UsbSource {
     override val link = MutableStateFlow<LinkKind?>(null)
     override val tether = MutableStateFlow(TetherStatus.INACTIVE)
+    override val port = MutableStateFlow(PortState.CONFIGURED)
+    var onReconcile: () -> Unit = {}
+    override fun reconcile() = onReconcile()
 }
 
-private class FakeSettings(initial: AppSettings) : SettingsRepository {
+internal class FakeSettings(initial: AppSettings) : SettingsRepository {
     override val settings = MutableStateFlow(initial)
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
         settings.value = transform(settings.value)
@@ -46,28 +50,28 @@ private class FakeSettings(initial: AppSettings) : SettingsRepository {
     override suspend fun reset() = update { AppSettings() }
 }
 
-private class FakeNotifier : Notifier {
+internal class FakeNotifier : Notifier {
     val log = mutableListOf<String>()
     override fun canNotify() = true
     override fun showPrompt(sessionId: Long, hostConfirmed: Boolean) { log += "prompt" }
     override fun cancelPrompt() { log += "cancel" }
-    override fun showOutcome(enable: Boolean, outcome: ControlOutcome) { log += "outcome:$outcome" }
+    override fun showOutcome(sessionId: Long, enable: Boolean, outcome: ControlOutcome) { log += "outcome:$outcome" }
     override fun showActivated() { log += "activated" }
     override fun clearOutcome() = Unit
 }
 
-private class FakeHistory : HistoryRepository {
+internal class FakeHistory : HistoryRepository {
     override val entries = MutableStateFlow<List<HistoryEntry>>(emptyList())
     override suspend fun add(entry: HistoryEntry) { entries.value += entry }
     override suspend fun clear() { entries.value = emptyList() }
 }
 
-private class FakeSessions(var saved: MachineState = MachineState()) : SessionStore {
+internal class FakeSessions(var saved: MachineState = MachineState()) : SessionStore {
     override suspend fun restore() = saved
     override suspend fun save(state: MachineState) { saved = state }
 }
 
-private class FakeController(
+internal class FakeController(
     override val method: ControlMethod,
     private val reason: ControlError? = null,
     private val action: suspend (Boolean) -> ActionResult,

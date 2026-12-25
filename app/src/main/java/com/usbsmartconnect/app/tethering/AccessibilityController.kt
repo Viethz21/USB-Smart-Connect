@@ -1,5 +1,6 @@
 package com.usbsmartconnect.app.tethering
 
+import com.usbsmartconnect.app.core.constants.ConnectionTiming
 import com.usbsmartconnect.app.core.utils.ActivityLauncher
 import com.usbsmartconnect.app.core.utils.SettingsNavigator
 import com.usbsmartconnect.app.domain.model.ControlError
@@ -7,6 +8,8 @@ import com.usbsmartconnect.app.domain.model.ControlMethod
 import com.usbsmartconnect.app.domain.usecase.TetherSwitchFinder
 import com.usbsmartconnect.app.domain.usecase.UiNode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the automation needs from the accessibility service. */
@@ -25,9 +28,11 @@ interface ScreenAutomation {
     suspend fun awaitChange(maxMillis: Long)
 }
 
-/** Opens the tethering page and flips the USB switch on the user's behalf, once per request. */
+/** Opens the tethering page and flips the USB switch on the user's behalf, at most once per attempt. */
 class AccessibilityController(
-    private val automation: () -> ScreenAutomation?,
+    private val automation: StateFlow<ScreenAutomation?>,
+    private val permissionGranted: () -> Boolean,
+    private val cablePresent: () -> Boolean,
     private val openPage: () -> Boolean,
     private val packages: () -> Set<String>,
     private val isLocked: () -> Boolean,
@@ -35,13 +40,17 @@ class AccessibilityController(
 ) : TetheringController {
 
     constructor(
-        automation: () -> ScreenAutomation?,
+        automation: StateFlow<ScreenAutomation?>,
+        permissionGranted: () -> Boolean,
+        cablePresent: () -> Boolean,
         navigator: SettingsNavigator,
         launcher: ActivityLauncher,
         isLocked: () -> Boolean,
         clock: () -> Long,
     ) : this(
         automation = automation,
+        permissionGranted = permissionGranted,
+        cablePresent = cablePresent,
         openPage = { navigator.tetheringIntent()?.let(launcher::launch) ?: false },
         packages = navigator::settingsPackages,
         isLocked = isLocked,
@@ -50,11 +59,22 @@ class AccessibilityController(
 
     override val method = ControlMethod.ACCESSIBILITY
 
-    override fun unavailableReason(): ControlError? =
-        if (automation() == null) ControlError.ACCESSIBILITY_DISABLED else null
+    /** A granted permission is not enough: after a process start the service still has to connect. */
+    override fun unavailableReason(): ControlError? = when {
+        automation.value != null -> null
+        permissionGranted() -> ControlError.ACCESSIBILITY_NOT_READY
+        else -> ControlError.ACCESSIBILITY_DISABLED
+    }
+
+    override suspend fun awaitAvailable(): ControlError? {
+        if (unavailableReason() == ControlError.ACCESSIBILITY_NOT_READY) {
+            withTimeoutOrNull(ConnectionTiming.ACCESSIBILITY_READY) { automation.first { it != null } }
+        }
+        return unavailableReason()
+    }
 
     override suspend fun setEnabled(enable: Boolean): ActionResult {
-        val screen = automation() ?: return ActionResult.Failed(ControlError.ACCESSIBILITY_DISABLED)
+        val screen = automation.value ?: return ActionResult.Failed(ControlError.ACCESSIBILITY_NOT_READY, transient = true)
         // "Yes" on the lock screen runs right after the PIN, while the keyguard is still going away.
         val unlocked = withTimeoutOrNull(UNLOCK_MS) {
             while (isLocked()) delay(100)
@@ -83,12 +103,26 @@ class AccessibilityController(
         private var agreedSince: Long? = null
         private var disabledSince: Long? = null
         private var missingSince: Long? = null
+        private val openedAt = clock()
+        private var pageSeen = false
+        private var lostSince: Long? = null
 
         suspend fun run(): ActionResult {
             while (clock() < deadline) {
                 if (isLocked()) return ActionResult.Failed(ControlError.SCREEN_LOCKED, final = true)
                 val root = screen.root(allowed)
-                if (root != null) step(root)?.let { return it }
+                if (automation.value !== screen) {
+                    return ActionResult.Failed(
+                        ControlError.ACCESSIBILITY_NOT_READY, "service disconnected", transient = true, acted = clickedAt != null,
+                    )
+                }
+                if (root != null) {
+                    pageSeen = true
+                    lostSince = null
+                    step(root)?.let { return it }
+                } else {
+                    onNoPage()?.let { return it }
+                }
                 screen.awaitChange(POLL_MS)
             }
             val error = when {
@@ -96,7 +130,24 @@ class AccessibilityController(
                 disabledSince != null -> ControlError.SWITCH_DISABLED
                 else -> ControlError.SWITCH_NOT_FOUND
             }
-            return ActionResult.Failed(error, "deadline, hops=$hops, scrolls=$scrolls", final = true)
+            return ActionResult.Failed(
+                error, "deadline, hops=$hops, scrolls=$scrolls", final = true, acted = clickedAt != null,
+            )
+        }
+
+        /** Another window is in front: the page is still loading, a system dialog covers it, or the user left. */
+        private fun onNoPage(): ActionResult? {
+            val now = clock()
+            val since = lostSince ?: now.also { lostSince = it }
+            return when {
+                !pageSeen && now - openedAt > PAGE_MS ->
+                    ActionResult.Failed(ControlError.SETTINGS_NOT_READY, "page never appeared", transient = true)
+                // Reopening a page the user has left would be intrusive, so this one is not retried.
+                pageSeen && now - since > PAGE_MS -> ActionResult.Failed(
+                    ControlError.SETTINGS_NOT_READY, "page was left", final = true, acted = clickedAt != null,
+                )
+                else -> null
+            }
         }
 
         private suspend fun step(root: UiNode): ActionResult? {
@@ -118,9 +169,11 @@ class AccessibilityController(
             agreedSince = null
 
             clickedAt?.let { clicked ->
-                // One tap per request: a second tap could undo a slow change.
+                // One tap per attempt: only the executor can tell whether another one is safe.
                 return if (now - clicked > APPLY_MS) {
-                    ActionResult.Failed(ControlError.NOT_VERIFIED, "switch did not change", final = true)
+                    ActionResult.Failed(
+                        ControlError.NOT_VERIFIED, "switch did not change", final = true, transient = true, acted = true,
+                    )
                 } else {
                     null
                 }
@@ -128,12 +181,14 @@ class AccessibilityController(
             if (!switch.enabled) {
                 val since = disabledSince ?: now.also { disabledSince = it }
                 return if (now - since > DISABLED_MS) {
-                    ActionResult.Failed(ControlError.SWITCH_DISABLED, final = true)
+                    // The switch stays grey until Android has finished setting up the USB connection.
+                    ActionResult.Failed(ControlError.SWITCH_DISABLED, final = true, transient = true)
                 } else {
                     null
                 }
             }
             disabledSince = null
+            if (!cablePresent()) return null
             if (screen.click(switch.clickTarget)) clickedAt = now
             return null
         }
@@ -181,9 +236,10 @@ class AccessibilityController(
     private companion object {
         const val UNLOCK_MS = 3_000L
         const val SESSION_MS = 25_000L
+        const val PAGE_MS = 4_000L
         const val POLL_MS = 400L
         const val STABLE_MS = 1_000L
-        const val APPLY_MS = 8_000L
+        const val APPLY_MS = 4_000L
         const val DISABLED_MS = 4_000L
         const val HOP_AFTER_MS = 1_200L
         const val SCROLL_AFTER_MS = 3_000L

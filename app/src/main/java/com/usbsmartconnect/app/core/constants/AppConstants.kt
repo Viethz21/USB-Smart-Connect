@@ -6,6 +6,7 @@ object IntentActions {
     const val DECLINE = PREFIX + "DECLINE"
     const val DISMISS = PREFIX + "DISMISS"
     const val TOGGLE = PREFIX + "TOGGLE"
+    const val RETRY = PREFIX + "RETRY"
     const val STOP_MONITORING = PREFIX + "STOP_MONITORING"
     const val EXTRA_SESSION = "session"
 }

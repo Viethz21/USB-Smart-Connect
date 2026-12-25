@@ -3,6 +3,7 @@ package com.usbsmartconnect.app.domain.statemachine
 import com.usbsmartconnect.app.domain.model.ConnectionPhase
 import com.usbsmartconnect.app.domain.model.ControlError
 import com.usbsmartconnect.app.domain.model.ControlOutcome
+import com.usbsmartconnect.app.domain.model.ControlStep
 import com.usbsmartconnect.app.domain.model.LinkKind
 import com.usbsmartconnect.app.domain.model.OperatingMode
 import com.usbsmartconnect.app.domain.model.TetherStatus
@@ -23,6 +24,14 @@ data class MachineState(
     /** Auto mode is waiting for the user to unlock the phone. */
     val waitingUnlock: Boolean = false,
     val error: ControlError? = null,
+    /** The user answered the prompt of this session, so a second answer is a duplicate. */
+    val answered: Boolean = false,
+    /** Monitoring was interrupted, so this may no longer be the same cable connection. */
+    val uncertain: Boolean = false,
+    /** Auto mode must ask first, because it cannot tell whether this connection was handled before. */
+    val confirmFirst: Boolean = false,
+    /** Activation attempt in progress, counted from 1; 0 when idle. */
+    val attempt: Int = 0,
 ) {
     val busy: Boolean get() = requestId != 0L
 }
@@ -45,12 +54,16 @@ sealed interface MachineEvent {
     data class PromptDismissed(val sessionId: Long) : MachineEvent
 
     /** From the dashboard or the Quick Settings tile. */
-    data class ControlRequested(val enable: Boolean) : MachineEvent
+    data class ControlRequested(val enable: Boolean, val sessionId: Long? = null) : MachineEvent
 
-    /** Prerequisites are met and the control method is about to run. */
-    data class ControlStarted(val requestId: Long) : MachineEvent
+    /** The user stops the request in flight. */
+    data object CancelRequested : MachineEvent
+    data class ControlProgress(val requestId: Long, val step: ControlStep, val attempt: Int) : MachineEvent
     data class ControlFinished(val requestId: Long, val outcome: ControlOutcome) : MachineEvent
     data object Unlocked : MachineEvent
+
+    /** Nothing watched the port for a while. */
+    data object MonitoringGap : MachineEvent
     data object ConfigChanged : MachineEvent
 }
 
@@ -91,16 +104,14 @@ object ConnectionStateMachine {
             } else {
                 Transition(state)
             }
-        is MachineEvent.ControlRequested -> onControlRequested(state, event.enable)
-        is MachineEvent.ControlStarted ->
-            if (event.requestId == state.requestId && state.phase == ConnectionPhase.CHECKING_PERMISSION) {
-                Transition(state.copy(phase = ConnectionPhase.ENABLING_TETHERING))
-            } else {
-                Transition(state)
-            }
+        is MachineEvent.ControlRequested -> onControlRequested(state, event)
+        MachineEvent.CancelRequested -> onCancel(state)
+        is MachineEvent.ControlProgress -> onProgress(state, event)
         is MachineEvent.ControlFinished -> onFinished(state, event)
         MachineEvent.Unlocked -> onUnlocked(state, config)
         MachineEvent.ConfigChanged -> onConfig(state, config)
+        MachineEvent.MonitoringGap ->
+            if (state.sessionId == 0L || state.busy) Transition(state) else Transition(state.copy(uncertain = true))
     }
 
     private fun onLink(state: MachineState, link: LinkKind, config: MachineConfig): Transition {
@@ -114,6 +125,21 @@ object ConnectionStateMachine {
             }
             // Tethering cannot outlive the cable, but its status is still re-read from the system.
             return Transition(MachineState(tether = state.tether, lastId = state.lastId), effects)
+        }
+
+        // Reusing the old session could silently swallow the question for a new connection.
+        if (state.uncertain && config.monitoring && !state.busy) {
+            val id = state.lastId + 1
+            val fresh = MachineState(link = link, tether = state.tether, sessionId = id, lastId = id, confirmFirst = true)
+            val next = decide(fresh.copy(phase = restingPhase(fresh)), config)
+            return next.copy(
+                effects = listOf(
+                    MachineEffect.CancelPrompt,
+                    MachineEffect.ClearResult,
+                    MachineEffect.SessionEnded(state.sessionId),
+                    MachineEffect.SessionStarted(id),
+                ) + next.effects,
+            )
         }
 
         if (state.sessionId == 0L) {
@@ -148,7 +174,7 @@ object ConnectionStateMachine {
             OperatingMode.ASK -> prompt(state, config)
             OperatingMode.AUTO -> when {
                 // Without a confirmed host, auto mode asks instead of acting on a guess.
-                state.link != LinkKind.USB_DATA -> prompt(state, config)
+                state.link != LinkKind.USB_DATA || state.confirmFirst -> prompt(state, config)
                 config.locked -> Transition(state.copy(waitingUnlock = true))
                 else -> startEnable(state.copy(handled = true, waitingUnlock = false))
             }
@@ -179,6 +205,7 @@ object ConnectionStateMachine {
                 lastId = id,
                 handled = true,
                 error = null,
+                attempt = 1,
             ),
             listOf(MachineEffect.StartControl(id, state.sessionId, enable = true)),
         )
@@ -224,13 +251,12 @@ object ConnectionStateMachine {
     }
 
     private fun onAccepted(state: MachineState, sessionId: Long): Transition {
-        if (state.sessionId == 0L || sessionId != state.sessionId || state.busy || state.declined) {
-            return Transition(state)
-        }
+        val obsolete = state.sessionId == 0L || sessionId != state.sessionId || state.uncertain
+        if (obsolete || state.busy || state.declined || state.answered) return Transition(state)
         if (state.phase == ConnectionPhase.TETHERING_ACTIVE) {
             return Transition(state, listOf(MachineEffect.CancelPrompt))
         }
-        val started = startEnable(state)
+        val started = startEnable(state.copy(answered = true))
         return started.copy(
             effects = listOf(
                 MachineEffect.CancelPrompt,
@@ -241,19 +267,54 @@ object ConnectionStateMachine {
 
     private fun onDeclined(state: MachineState, sessionId: Long): Transition {
         // The phase is not required to be "waiting": the prompt outlives a restart of the app process.
-        val obsolete = state.sessionId == 0L || sessionId != state.sessionId || state.busy || state.declined
-        if (obsolete) return Transition(state)
+        val obsolete = state.sessionId == 0L || sessionId != state.sessionId || state.declined
+        if (obsolete || state.phase == ConnectionPhase.DISABLING_TETHERING) return Transition(state)
+        // "No" right after "Yes" withdraws the authorization.
+        if (!state.busy && state.answered) return Transition(state)
         if (state.phase == ConnectionPhase.TETHERING_ACTIVE) {
             return Transition(state, listOf(MachineEffect.CancelPrompt))
         }
         return Transition(
-            state.copy(phase = ConnectionPhase.CHARGING_ONLY, handled = true, declined = true, waitingUnlock = false),
-            listOf(MachineEffect.CancelPrompt, MachineEffect.ChoiceMade(sessionId, accepted = false)),
+            state.copy(
+                phase = ConnectionPhase.CHARGING_ONLY,
+                requestId = 0,
+                attempt = 0,
+                handled = true,
+                declined = true,
+                answered = true,
+                waitingUnlock = false,
+            ),
+            buildList {
+                if (state.busy) add(MachineEffect.CancelControl)
+                add(MachineEffect.CancelPrompt)
+                add(MachineEffect.ChoiceMade(sessionId, accepted = false))
+            },
         )
     }
 
-    private fun onControlRequested(state: MachineState, enable: Boolean): Transition {
-        if (state.busy) return Transition(state)
+    private fun onCancel(state: MachineState): Transition {
+        if (!state.busy) return Transition(state)
+        val idle = state.copy(requestId = 0, attempt = 0, handled = true, error = null)
+        return Transition(idle.copy(phase = restingPhase(idle)), listOf(MachineEffect.CancelControl))
+    }
+
+    private fun onProgress(state: MachineState, event: MachineEvent.ControlProgress): Transition {
+        if (!state.busy || event.requestId != state.requestId) return Transition(state)
+        // Turning off has a single phase, which also marks the direction of the request.
+        if (state.phase == ConnectionPhase.DISABLING_TETHERING) return Transition(state.copy(attempt = event.attempt))
+        val phase = when (event.step) {
+            ControlStep.WAITING_FOR_USB -> ConnectionPhase.WAITING_FOR_USB
+            ControlStep.WAITING_FOR_ACCESSIBILITY -> ConnectionPhase.WAITING_FOR_ACCESSIBILITY
+            ControlStep.ACTING -> ConnectionPhase.ENABLING_TETHERING
+            ControlStep.VERIFYING -> ConnectionPhase.VERIFYING_TETHERING
+            ControlStep.RETRY_WAIT -> ConnectionPhase.RETRY_WAIT
+        }
+        return Transition(state.copy(phase = phase, attempt = event.attempt))
+    }
+
+    private fun onControlRequested(state: MachineState, event: MachineEvent.ControlRequested): Transition {
+        val enable = event.enable
+        if (state.busy || (event.sessionId != null && event.sessionId != state.sessionId)) return Transition(state)
         if (enable) {
             if (state.sessionId == 0L || state.phase == ConnectionPhase.TETHERING_ACTIVE) return Transition(state)
             // An explicit request overrides an earlier "charge only" choice.
@@ -269,6 +330,7 @@ object ConnectionStateMachine {
                 lastId = id,
                 handled = true,
                 error = null,
+                attempt = 1,
             ),
             listOf(MachineEffect.StartControl(id, state.sessionId, enable = false)),
         )
@@ -277,7 +339,7 @@ object ConnectionStateMachine {
     private fun onFinished(state: MachineState, event: MachineEvent.ControlFinished): Transition {
         if (!state.busy || event.requestId != state.requestId) return Transition(state)
         val enable = state.phase != ConnectionPhase.DISABLING_TETHERING
-        val idle = state.copy(requestId = 0)
+        val idle = state.copy(requestId = 0, attempt = 0)
         val target = if (enable) TetherStatus.ACTIVE else TetherStatus.INACTIVE
         // The user may have flipped the switch while the method was still working.
         val result = if (state.tether == target) ControlOutcome.Verified(event.outcome.method) else event.outcome

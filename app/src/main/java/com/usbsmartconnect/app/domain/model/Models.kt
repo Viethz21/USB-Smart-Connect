@@ -23,6 +23,18 @@ enum class LinkKind {
     USB_DATA,
 }
 
+/** The port as reported right now, without waiting for it to settle. */
+enum class PortState {
+    /** Nothing has been read yet. */
+    UNKNOWN,
+    UNPLUGGED,
+    POWER_ONLY,
+
+    /** A host is talking to the phone but has not finished setting it up. */
+    ENUMERATING,
+    CONFIGURED,
+}
+
 enum class TetherStatus { ACTIVE, INACTIVE, UNKNOWN }
 
 enum class ConnectionPhase {
@@ -32,7 +44,11 @@ enum class ConnectionPhase {
     WAITING_USER_CONFIRMATION,
     CHARGING_ONLY,
     CHECKING_PERMISSION,
+    WAITING_FOR_USB,
+    WAITING_FOR_ACCESSIBILITY,
     ENABLING_TETHERING,
+    VERIFYING_TETHERING,
+    RETRY_WAIT,
     TETHERING_ACTIVE,
     TETHERING_UNVERIFIED,
     DISABLING_TETHERING,
@@ -40,10 +56,16 @@ enum class ConnectionPhase {
     ERROR,
 }
 
+/** Progress of a control request, reported by the executor. */
+enum class ControlStep { WAITING_FOR_USB, WAITING_FOR_ACCESSIBILITY, ACTING, VERIFYING, RETRY_WAIT }
+
 enum class ControlError {
     USB_NOT_CONNECTED,
     NOTIFICATIONS_DISABLED,
     ACCESSIBILITY_DISABLED,
+
+    /** The permission is granted, but the system has not connected the service. */
+    ACCESSIBILITY_NOT_READY,
     METHOD_UNSUPPORTED,
     SHIZUKU_UNAVAILABLE,
     SHIZUKU_COMMAND_FAILED,
@@ -54,6 +76,9 @@ enum class ControlError {
     /** The page is open, but Android withholds the switch from accessibility services. */
     SWITCH_HIDDEN,
     SETTINGS_NOT_AVAILABLE,
+
+    /** The page was requested but never became readable, or it was left. */
+    SETTINGS_NOT_READY,
     BACKGROUND_START_BLOCKED,
     MANUAL_ACTION_NEEDED,
     NOT_VERIFIED,
@@ -94,6 +119,7 @@ data class AppSettings(
     val askOnUsbPower: Boolean = false,
     val method: MethodPreference = MethodPreference.AUTOMATIC,
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val detailedDiagnostics: Boolean = false,
 )
 
 enum class HistoryType {

@@ -15,6 +15,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -33,7 +36,9 @@ class UsbAccessibilityService : AccessibilityService(), ScreenAutomation {
     override fun onServiceConnected() {
         listen(false)
         container.launcher.accessibilityService = this
-        instance = this
+        _connected.value = this
+        container.diagnostics.trace("ACCESSIBILITY_CONNECTED", 0, 0, "")
+        container.monitor.reconcile()
         scope.launch {
             // The system keeps this service bound, so it also covers for the monitor service when
             // the device kills or refuses to restart it.
@@ -67,7 +72,9 @@ class UsbAccessibilityService : AccessibilityService(), ScreenAutomation {
     private fun detach() {
         scope.cancel()
         container.monitor.release(this)
-        if (instance === this) instance = null
+        if (_connected.compareAndSet(this, null)) {
+            container.diagnostics.trace("ACCESSIBILITY_DISCONNECTED", 0, 0, "")
+        }
         if (container.launcher.accessibilityService === this) container.launcher.accessibilityService = null
     }
 
@@ -108,9 +115,10 @@ class UsbAccessibilityService : AccessibilityService(), ScreenAutomation {
     }
 
     companion object {
-        @Volatile
-        var instance: UsbAccessibilityService? = null
-            private set
+        private val _connected = MutableStateFlow<UsbAccessibilityService?>(null)
+
+        /** The service while the system has it connected, which can lag behind the granted permission. */
+        val connected: StateFlow<UsbAccessibilityService?> = _connected.asStateFlow()
     }
 }
 

@@ -35,6 +35,7 @@ fun SettingsScreen(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onLanguage: (String) -> Unit,
     onPermissions: () -> Unit,
+    onDiagnostics: () -> Unit,
     onReset: () -> Unit,
     onClearHistory: () -> Unit,
 ) {
@@ -104,6 +105,7 @@ fun SettingsScreen(
         Section(stringResource(R.string.settings_data)) {
             val padding = Modifier.padding(horizontal = 4.dp)
             TextButton(onPermissions, padding) { Text(stringResource(R.string.nav_permissions)) }
+            TextButton(onDiagnostics, padding) { Text(stringResource(R.string.nav_diagnostics)) }
             TextButton({ dialog = Dialog.CLEAR }, padding) { Text(stringResource(R.string.settings_clear)) }
             TextButton({ dialog = Dialog.RESET }, padding) { Text(stringResource(R.string.settings_reset)) }
             Text(
